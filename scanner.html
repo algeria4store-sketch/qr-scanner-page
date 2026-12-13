@@ -73,6 +73,7 @@
         async (decodedText) => {
           qrResult.textContent = decodedText;
           outputBox.style.display = "block";
+
           try {
             const url = new URL(decodedText);
             if (url.protocol === "http:" || url.protocol === "https:") {
@@ -80,7 +81,15 @@
               openLink.style.display = "inline-block";
             }
           } catch (_) {}
+
           try { await scanner.stop(); } catch (_) {}
+
+          // إرسال النتيجة إلى التطبيق عند التشغيل داخله (WebView)
+          try {
+            if (window.FletBridge && typeof FletBridge.postMessage === "function") {
+              FletBridge.postMessage(decodedText);
+            }
+          } catch (_) {}
         },
         () => {}
       ).catch(() => {
