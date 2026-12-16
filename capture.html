@@ -8,9 +8,12 @@
   html, body { margin: 0; height: 100%; background: #000; font-family: sans-serif; }
   #wrap { position: fixed; inset: 0; display: flex; flex-direction: column; }
   video { flex: 1; width: 100%; min-height: 0; object-fit: cover; background: #000; }
-  #bar { padding: 14px; background: #0D1522; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  #bar { padding: 14px; background: #0D1522; display: flex; flex-direction: column; align-items: center; gap: 8px; position: relative; }
   #shot { width: 72px; height: 72px; border-radius: 50%; border: 5px solid #fff; background: #C2410C; }
   #shot:disabled { opacity: .4; }
+  #torch { position: absolute; right: 18px; bottom: 30px; width: 48px; height: 48px; border-radius: 50%;
+           border: 2px solid #fff; background: #1e293b; color: #fff; font-size: 22px; display: none; }
+  #torch.on { background: #f59e0b; }
   #msg { color: #cbd5e1; font-size: 14px; text-align: center; min-height: 18px; }
 </style>
 </head>
@@ -18,31 +21,58 @@
 <div id="wrap">
   <video id="v" autoplay playsinline muted></video>
   <div id="bar">
-    <div id="msg">وجّه الكاميرا نحو المنتوج بحيث يظهر الاسم والوزن، ثم اضغط الزر</div>
+    <div id="msg"></div>
     <button id="shot" disabled aria-label="التقاط"></button>
+    <button id="torch" aria-label="فلاش">💡</button>
   </div>
 </div>
 <canvas id="c" style="display:none"></canvas>
 <script>
+  // الإعدادات تأتي من الرابط: ?kind=receipt&max=2200&q=0.9
+  const params = new URLSearchParams(location.search);
+  const KIND = params.get("kind") || "product";
+  const MAX = Math.min(3000, Math.max(640, parseInt(params.get("max") || "1280", 10)));
+  const QUALITY = Math.min(0.95, Math.max(0.5, parseFloat(params.get("q") || "0.85")));
+
   const v = document.getElementById("v");
   const shot = document.getElementById("shot");
+  const torchBtn = document.getElementById("torch");
   const msg = document.getElementById("msg");
-  const MAX = 1280;      // أكبر بُعد للصورة المرسلة (يكفي لقراءة النص ويبقي الحجم صغيراً)
-  const QUALITY = 0.85;
+  let track = null, torchOn = false;
+
+  msg.textContent = KIND === "receipt"
+    ? "ضع القسيمة مفرودة على سطح مستوٍ، وصوّرها كاملة بإضاءة جيدة وبدون اهتزاز (استعمل الفلاش 💡 إن كانت الصورة مظلمة)"
+    : "وجّه الكاميرا نحو المنتوج بحيث يظهر الاسم والوزن، ثم اضغط الزر";
 
   async function start() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 2560 }, height: { ideal: 1920 } },
         audio: false,
       });
       v.srcObject = stream;
       await v.play();
       shot.disabled = false;
+      track = stream.getVideoTracks()[0];
+      try {
+        const caps = track.getCapabilities ? track.getCapabilities() : {};
+        if (caps.torch) torchBtn.style.display = "block";
+        if (caps.focusMode && caps.focusMode.includes("continuous")) {
+          await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+        }
+      } catch (_) {}
     } catch (e) {
       msg.textContent = "تعذر تشغيل الكاميرا: " + e.message;
     }
   }
+
+  torchBtn.addEventListener("click", async () => {
+    try {
+      torchOn = !torchOn;
+      await track.applyConstraints({ advanced: [{ torch: torchOn }] });
+      torchBtn.classList.toggle("on", torchOn);
+    } catch (e) { torchOn = false; }
+  });
 
   shot.addEventListener("click", () => {
     const w = v.videoWidth, h = v.videoHeight;
